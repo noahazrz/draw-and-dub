@@ -35,7 +35,7 @@ A Minecraft Java **Fabric** challenge mod: you can't use anything until you **dr
 - **Mob texture layout**: editor opens the full texture target; UV/layout overlay guidance is minimal in v0.1 (vanilla reference panel is provided as a toggle/placeholder guide).
 - **Microphone on Linux**: depends on PipeWire/PulseAudio exposing a capture device to Java Sound. If no device is found, the screen shows an error instead of crashing.
 - **Singleplayer-first**. Multiplayer sync of textures/sounds/progress is not implemented.
-- **Keybind**: progress keybind is not registered in v0.1 due to 26.3 keybinding API mapping differences; use `/draw_and_dub status` and the editor flow. (Progress screen class exists for future wiring.)
+- **Keybind**: `K` opens the progress screen (registered via Fabric's new key-mapping API for 26.3).
 
 ## Install (player)
 

@@ -207,6 +207,16 @@ public class TextureEditorScreen extends Screen {
 			int ry = oy;
 			gui.text(this.font, "Reference (vanilla):", rx, ry - 12, 0xFFAAAAAA);
 			gui.fill(rx, ry, rx + 128, ry + 128, 0xFF333333);
+			// Lightweight guide: silhouette/outline placeholder that hints at a full sheet.
+			// A full vanilla-texture lookup can be layered via Fabric resource APIs.
+			for (int gy = 0; gy < 8; gy++) {
+				for (int gx = 0; gx < 8; gx++) {
+					int cell = 16;
+					if ((gx == 2 || gx == 3 || gx == 5) && gy >= 2 && gy <= 6) {
+						gui.fill(rx + gx * cell, ry + gy * cell, rx + (gx + 1) * cell, ry + (gy + 1) * cell, 0xFF555555);
+					}
+				}
+			}
 			gui.text(this.font, "(toggle with Ref button)", rx, ry + 132, 0xFF888888);
 			gui.text(this.font, "Tip: match the original vibe", rx, ry + 144, 0xFF888888);
 		}

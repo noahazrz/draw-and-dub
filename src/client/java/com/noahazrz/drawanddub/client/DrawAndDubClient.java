@@ -7,22 +7,34 @@ import com.noahazrz.drawanddub.lock.LockKind;
 import com.noahazrz.drawanddub.lock.LockManager;
 import com.noahazrz.drawanddub.lock.LockState;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionResult;
 
 import java.nio.file.Path;
 
 public class DrawAndDubClient implements ClientModInitializer {
+	private static KeyMapping progressKey;
 	private static LockManager lockManager;
 	private static Path worldDir;
 
 	@Override
 	public void onInitializeClient() {
-		// Progress screen is available via command in v0.1 (keybinding omitted for 26.3 mapping stability).
+		var category = KeyMapping.Category.register(com.noahazrz.drawanddub.DrawAndDubMod.id("keybinds"));
+		progressKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.draw_and_dub.progress", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category));
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			while (progressKey.consumeClick()) {
+				if (client.player != null) client.setScreenAndShow(new ProgressScreen(null));
+			}
+		});
 
 		registerGateCallbacks();
 		DrawAndDubMod.LOGGER.info("Draw & Dub client initialized.");
