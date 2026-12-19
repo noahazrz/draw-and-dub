@@ -1,0 +1,9 @@
+{
+  "key.categories.draw_and_dub": "Draw & Dub",
+  "key.draw_and_dub.progress": "Open Progress",
+  "screen.draw_and_dub.texture_editor": "Draw & Dub - Texture Editor",
+  "screen.draw_and_dub.sound_dub": "Draw & Dub - Sound Dub",
+  "screen.draw_and_dub.progress": "Draw & Dub - Progress",
+  "message.draw_and_dub.locked_texture": "Locked texture: %s - draw it to unlock!",
+  "message.draw_and_dub.locked_sound": "Locked sound: %s - dub it to unlock!"
+}

@@ -1,0 +1,9 @@
+{
+  "key.categories.draw_and_dub": "Draw & Dub",
+  "key.draw_and_dub.progress": "Abrir progreso",
+  "screen.draw_and_dub.texture_editor": "Draw & Dub - Editor de texturas",
+  "screen.draw_and_dub.sound_dub": "Draw & Dub - Doblaje de sonido",
+  "screen.draw_and_dub.progress": "Draw & Dub - Progreso",
+  "message.draw_and_dub.locked_texture": "Textura bloqueada: %s - ¡dibújala para desbloquearla!",
+  "message.draw_and_dub.locked_sound": "Sonido bloqueado: %s - ¡dóblalo para desbloquearlo!"
+}
