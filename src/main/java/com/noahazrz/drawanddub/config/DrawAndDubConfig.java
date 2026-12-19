@@ -15,9 +15,7 @@ public class DrawAndDubConfig {
 
 	public int textureSize = 16; // 16, 32, 64
 	public boolean hideReference = false;
-	public float similarityThreshold = 0.30f; // 0..1
-	public boolean skipSimilarityCheck = false;
-	public String micDevice = ""; // empty = system default
+	public String micDevice = ""; // exact input device name, empty = automatic (system default)
 	public boolean lockBlocks = true;
 	public boolean lockItems = true;
 	public boolean lockMobs = true;
@@ -52,8 +50,6 @@ public class DrawAndDubConfig {
 
 	public void sanitize() {
 		if (textureSize != 16 && textureSize != 32 && textureSize != 64) textureSize = 16;
-		if (similarityThreshold < 0) similarityThreshold = 0;
-		if (similarityThreshold > 1) similarityThreshold = 1;
 		if (micDevice == null) micDevice = "";
 	}
 }

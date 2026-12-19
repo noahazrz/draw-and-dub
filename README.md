@@ -19,14 +19,14 @@ A Minecraft Java **Fabric** challenge mod: you can't use anything until you **dr
 - Per-world lock manager (`draw_and_dub/locks.json`) with locked-by-default behavior.
 - Texture editor screen (16x16 by default; configurable 16/32/64): pencil, eraser, fill, line, color picker, HSV hue bar, palette, undo/redo, clear, save, reference panel toggle.
 - Texture saves as PNG per world under `<world>/draw_and_dub/textures/` and unlocks the entry.
-- Sound dub screen: record/stop via system microphone (`javax.sound.sampled`), waveform view, simple similarity score (RMS envelope cosine), accept/retry, skip-similarity config.
+- Sound dub screen: record/stop via system microphone (`javax.sound.sampled`), microphone selector (Linux/KDE Wayland via PipeWire/Pulse, and Windows), live input level, waveform view, accept/retry.
 - Records to WAV under `<world>/draw_and_dub/sounds/` and plays custom recordings when unlocked.
 - Sound gating mixin (`SoundEngine.play`) cancels locked sounds and opens the dub screen; plays custom recording for unlocked sounds.
 - Interaction gating for blocks (use/break) and mobs (attack) via Fabric events.
-- Config file: `config/draw_and_dub.json` (texture size, reference toggle, similarity threshold, skip check, mic device, per-category toggles).
+- Config file: `config/draw_and_dub.json` (texture size, reference toggle, mic device, per-category toggles).
 - `/draw_and_dub status|reset|export` command (export zips the world `draw_and_dub` folder).
 - English and Spanish (`es_es`) language files.
-- Unit tests for pure logic (sanitize, similarity scoring, WAV round-trip).
+- Unit tests for pure logic (sanitize, PCM conversion, WAV round-trip).
 
 ### Known limitations / honest notes
 - **Minecraft 26.3 is very new** and its APIs/mappings differ from 1.21.x Yarn-era mods. This mod targets 26.3 with official mappings; minor 26.x updates may require mixin/mapping adjustments.
@@ -49,7 +49,7 @@ A Minecraft Java **Fabric** challenge mod: you can't use anything until you **dr
 1. Start a world. Textures/sounds are treated as locked by default.
 2. Try to place/break/use a block or item, or attack a mob: if locked, you'll see a message and the editor opens.
 3. Draw the texture and press **Done**. Your PNG is saved to `<world>/draw_and_dub/textures/`.
-4. When a locked sound plays, the dub screen opens. Press **Record / Stop**, make the sound, then **Done** to accept (or enable skip-similarity in config).
+4. When a locked sound plays, the dub screen opens. Pick your microphone with the **Mic** button if needed, press **Record**, make the sound, then **Stop** and **Done**. **Cancel** discards the take and keeps it locked.
 5. Use `/draw_and_dub export` to export your creations as `draw_and_dub_export.zip` in the world folder.
 
 ## Config (`config/draw_and_dub.json`)
@@ -58,9 +58,7 @@ A Minecraft Java **Fabric** challenge mod: you can't use anything until you **dr
 {
   "textureSize": 16,          // 16, 32, or 64
   "hideReference": false,      // hard mode: hide vanilla reference panel
-  "similarityThreshold": 0.30, // 0..1 (lower = more permissive)
-  "skipSimilarityCheck": false,
-  "micDevice": "",            // substring of mic device name, empty = default
+  "micDevice": "",            // exact input device name (set from the dub screen), empty = automatic
   "lockBlocks": true,
   "lockItems": true,
   "lockMobs": true,

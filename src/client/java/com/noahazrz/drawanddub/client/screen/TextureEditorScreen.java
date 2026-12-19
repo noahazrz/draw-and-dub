@@ -1,6 +1,7 @@
 package com.noahazrz.drawanddub.client.screen;
 
 import com.noahazrz.drawanddub.DrawAndDubMod;
+import com.noahazrz.drawanddub.client.ClientActions;
 import com.noahazrz.drawanddub.client.DrawAndDubClient;
 import com.noahazrz.drawanddub.client.editor.PixelCanvas;
 import com.noahazrz.drawanddub.client.texture.RuntimeResourcePack;
@@ -66,12 +67,18 @@ public class TextureEditorScreen extends Screen {
 		DrawAndDubClient.getLockManager().unlock(key);
 		// Reload resources to apply texture changes; safe to call on client thread.
 		Minecraft.getInstance().reloadResourcePacks();
-		onClose();
+		closeScreen();
 	}
 
+	private void closeScreen() {
+		Minecraft.getInstance().setScreenAndShow(parent);
+	}
+
+	/** Cancel / Esc: discard the drawing (nothing is saved or unlocked) and don't reopen right away. */
 	@Override
 	public void onClose() {
-		Minecraft.getInstance().setScreenAndShow(parent);
+		ClientActions.markCancelled(key);
+		closeScreen();
 	}
 
 	@Override
@@ -175,6 +182,7 @@ public class TextureEditorScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float partialTick) {
+		ClientActions.heartbeat();
 		gui.fill(0, 0, this.width, this.height, 0xAA101010);
 		gui.centeredText(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
 		gui.text(this.font, "Target: " + displayId, 30, 24, 0xFFCCCCCC);

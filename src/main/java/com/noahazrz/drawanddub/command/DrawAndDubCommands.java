@@ -24,7 +24,7 @@ public final class DrawAndDubCommands {
 	private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("draw_and_dub")
 			.then(Commands.literal("status").executes(ctx -> {
-				ctx.getSource().sendSuccess(() -> Component.literal("Draw & Dub active. Config: textureSize=" + DrawAndDubMod.config().textureSize + ", threshold=" + DrawAndDubMod.config().similarityThreshold), false);
+				ctx.getSource().sendSuccess(() -> Component.literal("Draw & Dub active. Config: textureSize=" + DrawAndDubMod.config().textureSize), false);
 				return 1;
 			}))
 			.then(Commands.literal("reset").executes(ctx -> {

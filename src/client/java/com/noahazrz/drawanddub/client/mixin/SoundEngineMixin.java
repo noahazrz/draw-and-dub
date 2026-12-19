@@ -36,6 +36,9 @@ public class SoundEngineMixin {
 		LockKey key = new LockKey(kind, soundId);
 
 		if (LockState.isLocked(mgr, cfg, key)) {
+			// A Draw & Dub screen is open (or opening): its own button clicks (ui.button.click) are locked sounds
+			// too and must not spawn another screen on top of it. Let vanilla play them.
+			if (ClientActions.isBusy()) return;
 			cir.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
 			ClientActions.openSoundDub(key, soundId);
 			return;

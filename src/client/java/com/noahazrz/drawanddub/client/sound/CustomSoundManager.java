@@ -43,6 +43,10 @@ public final class CustomSoundManager {
 		AudioInputStream ais = AudioSystem.getAudioInputStream(new ByteArrayInputStream(bytes));
 		Clip clip = AudioSystem.getClip();
 		clip.open(ais);
+		// Release the audio line when playback ends (otherwise lines leak and playback eventually stops working).
+		clip.addLineListener(ev -> {
+			if (ev.getType() == LineEvent.Type.STOP) clip.close();
+		});
 		clip.start();
 	}
 }
