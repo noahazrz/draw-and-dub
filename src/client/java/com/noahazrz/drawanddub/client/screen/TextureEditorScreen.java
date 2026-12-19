@@ -35,6 +35,10 @@ public class TextureEditorScreen extends Screen {
 	private int lineStartX = -1, lineStartY = -1;
 	private float hue = 0f, sat = 0f, val = 1f;
 	private Drag drag = Drag.NONE;
+	/** Last mouse position seen by the renderer (GUI coordinates, same space as the hover highlight of the buttons). */
+	private int hoverX = -1, hoverY = -1;
+	/** True when the current gesture was matched with {@link #hoverX}/{@link #hoverY} instead of the click event coordinates. */
+	private boolean useHover = false;
 	private int lastCellX = -1, lastCellY = -1;
 	private int[] refPixels;
 	private int refW, refH;
@@ -113,6 +117,25 @@ public class TextureEditorScreen extends Screen {
 		}).bounds(x, y += 24, 100, 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> saveAndClose()).bounds(x, y += 30, 100, 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose()).bounds(x, y += 24, 100, 20).build());
+
+		// Colour controls are ALSO real buttons (hidden under what we draw): they use exactly the same click path as
+		// Pencil/Undo/Done, so picking a colour works even if our own hit-testing ever disagrees with the window.
+		int[] pal = palette();
+		for (int i = 0; i < pal.length; i++) {
+			final int c = pal[i];
+			addRenderableWidget(Button.builder(Component.literal(""), b -> {
+				setColor(c);
+				lastInput = String.format("color #%06X (quick)", color & 0xFFFFFF);
+			}).bounds(PALETTE_X + i * PALETTE_STEP, paletteY(), 10, 10).build());
+		}
+		for (Drag kind : new Drag[]{Drag.HUE, Drag.SAT, Drag.VAL}) {
+			int by = kind == Drag.HUE ? hueY() : kind == Drag.SAT ? satY() : valY();
+			for (int i = 0; i < BAR_SEGMENTS; i++) {
+				final float t = i / (float) (BAR_SEGMENTS - 1);
+				addRenderableWidget(Button.builder(Component.literal(""), b -> applySliderValue(kind, t))
+						.bounds(BAR_X + i * (BAR_W / BAR_SEGMENTS), by, BAR_W / BAR_SEGMENTS, BAR_H).build());
+			}
+		}
 	}
 
 	private void saveAndClose() {
@@ -141,29 +164,39 @@ public class TextureEditorScreen extends Screen {
 	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
 		double mouseX = event.x();
 		double mouseY = event.y();
-		lastInput = String.format("click %.0f,%.0f button %d", mouseX, mouseY, event.button());
+		lastInput = String.format("click ev=%.0f,%.0f hover=%d,%d win=%dx%d", mouseX, mouseY, hoverX, hoverY, this.width, this.height);
 		// every press starts a fresh gesture; stale state from a previous one must never leak in
 		drag = Drag.NONE;
+		useHover = false;
 		lastCellX = -1;
 		lastCellY = -1;
 		if (event.button() == 0) {
-			if (handleCanvasPress(mouseX, mouseY)) return true;
-			if (handlePaletteClick(mouseX, mouseY)) return true;
-			if (handleSliderPress(mouseX, mouseY)) return true;
+			if (press(mouseX, mouseY)) return true;
+			// the event coordinates hit nothing of ours: try where the renderer last saw the mouse
+			if (hoverX >= 0 && press(hoverX, hoverY)) {
+				useHover = true;
+				return true;
+			}
 		}
 		return super.mouseClicked(event, doubleClick);
+	}
+
+	private boolean press(double x, double y) {
+		return handleCanvasPress(x, y) || handlePaletteClick(x, y) || handleSliderPress(x, y);
 	}
 
 	@Override
 	public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dragX, double dragY) {
 		if (event.button() == 0) {
+			double x = useHover ? hoverX : event.x();
+			double y = useHover ? hoverY : event.y();
 			switch (drag) {
 				case CANVAS -> {
-					dragCanvas(event.x(), event.y());
+					dragCanvas(x, y);
 					return true;
 				}
 				case HUE, SAT, VAL -> {
-					applySlider(drag, event.x());
+					applySlider(drag, x);
 					return true;
 				}
 				default -> { }
@@ -258,7 +291,10 @@ public class TextureEditorScreen extends Screen {
 	}
 
 	private void applySlider(Drag which, double mouseX) {
-		float t = (float) Math.max(0.0, Math.min(1.0, (mouseX - BAR_X) / (double) (BAR_W - 1)));
+		applySliderValue(which, (float) Math.max(0.0, Math.min(1.0, (mouseX - BAR_X) / (double) (BAR_W - 1))));
+	}
+
+	private void applySliderValue(Drag which, float t) {
 		switch (which) {
 			case HUE -> {
 				hue = Math.min(t, 0.9999f);
@@ -345,6 +381,7 @@ public class TextureEditorScreen extends Screen {
 	private static final int BAR_X = 34;
 	private static final int BAR_W = 120;
 	private static final int BAR_H = 10;
+	private static final int BAR_SEGMENTS = 40;
 
 	private int hueY() { return this.height - 64; }
 	private int satY() { return this.height - 52; }
@@ -368,6 +405,8 @@ public class TextureEditorScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float partialTick) {
 		ClientActions.heartbeat();
+		hoverX = mouseX;
+		hoverY = mouseY;
 		// Background (darken/blur) and the buttons go FIRST: anything submitted before this call ends up underneath
 		// the menu background and is dimmed/blurred, which made the canvas, palette and colour bars look dead.
 		super.extractRenderState(gui, mouseX, mouseY, partialTick);
