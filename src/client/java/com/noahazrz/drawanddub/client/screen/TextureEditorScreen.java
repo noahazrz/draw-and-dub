@@ -161,8 +161,8 @@ public class TextureEditorScreen extends Screen {
 		if (mouseX < ox || mouseY < oy || mouseX >= ox + grid * canvas.size() || mouseY >= oy + grid * canvas.size()) return false;
 		int px = (int) ((mouseX - ox) / grid);
 		int py = (int) ((mouseY - oy) / grid);
-		lastInput = "cell " + px + "," + py + " with " + tool.name();
 		applyTool(px, py);
+		lastInput = String.format("cell %d,%d %s -> %08X", px, py, tool.name(), canvas.get(px, py));
 		return true;
 	}
 
@@ -217,6 +217,17 @@ public class TextureEditorScreen extends Screen {
 		return false;
 	}
 
+	/** Source-over compositing of ARGB {@code src} on opaque {@code dst}; result is opaque. */
+	private static int over(int dst, int src) {
+		int a = (src >>> 24) & 0xFF;
+		if (a == 0) return dst | 0xFF000000;
+		if (a == 255) return src | 0xFF000000;
+		int r = (((src >> 16) & 0xFF) * a + ((dst >> 16) & 0xFF) * (255 - a)) / 255;
+		int g = (((src >> 8) & 0xFF) * a + ((dst >> 8) & 0xFF) * (255 - a)) / 255;
+		int b = ((src & 0xFF) * a + (dst & 0xFF) * (255 - a)) / 255;
+		return 0xFF000000 | (r << 16) | (g << 8) | b;
+	}
+
 	private int[] palette() {
 		return new int[]{
 				0xFF000000, 0xFFFFFFFF, 0xFF808080, 0xFFC0C0C0,
@@ -254,12 +265,9 @@ public class TextureEditorScreen extends Screen {
 		for (int y = 0; y < canvas.size(); y++) {
 			for (int x = 0; x < canvas.size(); x++) {
 				int bg = ((x + y) % 2 == 0) ? 0xFF777777 : 0xFF999999;
-				gui.fill(ox + x * grid, oy + y * grid, ox + (x + 1) * grid, oy + (y + 1) * grid, bg);
-				int c = canvas.get(x, y);
-				int a = (c >>> 24) & 0xFF;
-				if (a > 0) {
-					gui.fill(ox + x * grid, oy + y * grid, ox + (x + 1) * grid, oy + (y + 1) * grid, c);
-				}
+				// One single fill per cell (pixel already composited over the checkerboard): stacking two fills with
+				// identical bounds is not reliably ordered by the 26.x GUI extractor, which hid the drawn pixels.
+				gui.fill(ox + x * grid, oy + y * grid, ox + (x + 1) * grid, oy + (y + 1) * grid, over(bg, canvas.get(x, y)));
 			}
 		}
 		// grid lines
@@ -301,8 +309,11 @@ public class TextureEditorScreen extends Screen {
 		int[] palette = palette();
 		for (int i = 0; i < palette.length; i++) {
 			int x = px + i * 12;
+			if ((palette[i] | 0xFF000000) == (color | 0xFF000000)) {
+				gui.fill(x - 3, py - 3, x + 13, py + 13, 0xFFFFFF55); // selected marker
+			}
 			gui.fill(x - 1, py - 1, x + 11, py + 11, 0xFFFFFFFF);
-			gui.fill(x, py, x + 10, py + 10, palette[i]);
+			gui.fill(x, py, x + 10, py + 10, palette[i] | 0xFF000000);
 		}
 		// hue bar
 		int bx = HUE_X;

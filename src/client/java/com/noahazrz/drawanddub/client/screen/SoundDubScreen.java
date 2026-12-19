@@ -11,6 +11,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.network.chat.Component;
 
 import java.nio.file.Path;
@@ -138,8 +141,16 @@ public class SoundDubScreen extends Screen {
 	}
 
 	private void replayOriginal() {
-		// Best effort: can't reliably render vanilla sound id here without context; play a short beep as cue.
-		status = "Original replay is context-dependent in v0.1 (use in-game sound as reference).";
+		// The sound is locked, but the gate lets sounds through while this screen is open (ClientActions.isBusy).
+		try {
+			int c = soundId.indexOf(':');
+			Identifier id = Identifier.fromNamespaceAndPath(c < 0 ? "minecraft" : soundId.substring(0, c), c < 0 ? soundId : soundId.substring(c + 1));
+			Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id), 1.0f));
+			status = "Playing the original...";
+		} catch (Throwable t) {
+			status = "Could not play the original: " + t.getMessage();
+			DrawAndDubMod.LOGGER.warn("Replay original failed for {}: {}", soundId, t.toString());
+		}
 	}
 
 	private void accept() {

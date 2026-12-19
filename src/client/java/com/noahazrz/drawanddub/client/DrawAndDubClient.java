@@ -2,6 +2,7 @@ package com.noahazrz.drawanddub.client;
 
 import com.noahazrz.drawanddub.DrawAndDubMod;
 import com.noahazrz.drawanddub.client.screen.ProgressScreen;
+import com.noahazrz.drawanddub.client.sound.CustomSoundManager;
 import com.noahazrz.drawanddub.lock.LockKey;
 import com.noahazrz.drawanddub.lock.LockKind;
 import com.noahazrz.drawanddub.lock.LockManager;
@@ -110,12 +111,14 @@ public class DrawAndDubClient implements ClientModInitializer {
 			if (worldDir == null || !worldDir.equals(save)) {
 				worldDir = save;
 				lockManager = new LockManager(worldDir);
+				CustomSoundManager.reload(lockManager);
 			}
 			return lockManager;
 		}
 		if (lockManager == null) {
 			worldDir = mc.gameDirectory.toPath().resolve("draw_and_dub").resolve("local");
 			lockManager = new LockManager(worldDir);
+			CustomSoundManager.reload(lockManager);
 		}
 		return lockManager;
 	}

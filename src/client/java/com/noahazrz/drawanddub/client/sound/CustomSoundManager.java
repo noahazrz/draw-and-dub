@@ -1,10 +1,14 @@
 package com.noahazrz.drawanddub.client.sound;
 
 import com.noahazrz.drawanddub.DrawAndDubMod;
+import com.noahazrz.drawanddub.lock.LockKey;
+import com.noahazrz.drawanddub.lock.LockManager;
+import com.noahazrz.drawanddub.util.Sanitize;
 import com.noahazrz.drawanddub.util.WavUtil;
 
 import javax.sound.sampled.*;
 import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,6 +20,31 @@ public final class CustomSoundManager {
 
 	public static void register(String soundId, Path wavPath) {
 		CUSTOM.put(soundId, wavPath);
+	}
+
+	/**
+	 * Re-registers the recordings stored in this world (they live on disk, the map is only in memory) and
+	 * drops entries of the previous world. A sound that is marked unlocked but whose WAV is gone is locked
+	 * again so the game asks for a new recording.
+	 */
+	public static void reload(LockManager mgr) {
+		CUSTOM.clear();
+		if (mgr == null) return;
+		for (String serialized : mgr.unlockedKeys()) {
+			LockKey key;
+			try {
+				key = LockKey.parse(serialized);
+			} catch (Exception e) {
+				continue; // e.g. the "__ALL__" flag
+			}
+			if (!key.kind().isSound()) continue;
+			Path file = mgr.soundsDir().resolve(Sanitize.fileName(key.id()) + ".wav");
+			if (Files.isRegularFile(file)) {
+				CUSTOM.put(key.id(), file);
+			} else {
+				mgr.lock(key);
+			}
+		}
 	}
 
 	public static boolean has(String soundId) {
