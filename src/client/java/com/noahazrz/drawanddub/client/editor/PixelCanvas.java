@@ -75,6 +75,11 @@ public class PixelCanvas {
 
 	public void drawLine(int x0, int y0, int x1, int y1, int argb) {
 		snapshot();
+		strokeLine(x0, y0, x1, y1, argb);
+	}
+
+	/** Same as {@link #drawLine} but without an undo snapshot: used while dragging, where the stroke was snapshotted once. */
+	public void strokeLine(int x0, int y0, int x1, int y1, int argb) {
 		int dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
 		int dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
 		int err = dx + dy;

@@ -15,13 +15,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 import javax.imageio.ImageIO;
-import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
 public class TextureEditorScreen extends Screen {
 	private enum Tool { PENCIL, ERASER, FILL, LINE, PICKER }
+
+	/** What the held left mouse button is currently dragging. */
+	private enum Drag { NONE, CANVAS, HUE, SAT, VAL }
 
 	private final Screen parent;
 	private final LockKey key;
@@ -31,7 +33,9 @@ public class TextureEditorScreen extends Screen {
 	private int color = 0xFFFFFFFF;
 	private boolean showReference = true;
 	private int lineStartX = -1, lineStartY = -1;
-	private float hue = 0f, sat = 1f, val = 1f;
+	private float hue = 0f, sat = 0f, val = 1f;
+	private Drag drag = Drag.NONE;
+	private int lastCellX = -1, lastCellY = -1;
 	private int[] refPixels;
 	private int refW, refH;
 	private String refNote = "";
@@ -131,90 +135,187 @@ public class TextureEditorScreen extends Screen {
 		closeScreen();
 	}
 
+	// ------------------------------------------------------------------ input
+
 	@Override
 	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
 		double mouseX = event.x();
 		double mouseY = event.y();
 		lastInput = String.format("click %.0f,%.0f button %d", mouseX, mouseY, event.button());
+		// every press starts a fresh gesture; stale state from a previous one must never leak in
+		drag = Drag.NONE;
+		lastCellX = -1;
+		lastCellY = -1;
 		if (event.button() == 0) {
-			if (handleCanvasClick(mouseX, mouseY)) return true;
+			if (handleCanvasPress(mouseX, mouseY)) return true;
 			if (handlePaletteClick(mouseX, mouseY)) return true;
-			if (handleHueBarClick(mouseX, mouseY)) return true;
+			if (handleSliderPress(mouseX, mouseY)) return true;
 		}
 		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
 	public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dragX, double dragY) {
-		double mouseX = event.x();
-		double mouseY = event.y();
-		if (event.button() == 0 && (tool == Tool.PENCIL || tool == Tool.ERASER)) {
-			if (handleCanvasClick(mouseX, mouseY)) return true;
+		if (event.button() == 0) {
+			switch (drag) {
+				case CANVAS -> {
+					dragCanvas(event.x(), event.y());
+					return true;
+				}
+				case HUE, SAT, VAL -> {
+					applySlider(drag, event.x());
+					return true;
+				}
+				default -> { }
+			}
 		}
 		return super.mouseDragged(event, dragX, dragY);
 	}
 
-	private boolean handleCanvasClick(double mouseX, double mouseY) {
+	/** Cell under the mouse as {x, y}, or null when the mouse is outside the canvas. */
+	private int[] cellAt(double mouseX, double mouseY) {
 		int grid = gridSize();
 		int ox = canvasLeft();
 		int oy = canvasTop();
-		if (mouseX < ox || mouseY < oy || mouseX >= ox + grid * canvas.size() || mouseY >= oy + grid * canvas.size()) return false;
-		int px = (int) ((mouseX - ox) / grid);
-		int py = (int) ((mouseY - oy) / grid);
-		applyTool(px, py);
+		int span = grid * canvas.size();
+		if (mouseX < ox || mouseY < oy || mouseX >= ox + span || mouseY >= oy + span) return null;
+		int px = Math.min(canvas.size() - 1, (int) ((mouseX - ox) / grid));
+		int py = Math.min(canvas.size() - 1, (int) ((mouseY - oy) / grid));
+		return new int[]{px, py};
+	}
+
+	private boolean handleCanvasPress(double mouseX, double mouseY) {
+		int[] cell = cellAt(mouseX, mouseY);
+		if (cell == null) return false;
+		int px = cell[0];
+		int py = cell[1];
+		if (tool == Tool.PENCIL || tool == Tool.ERASER) {
+			canvas.snapshot(); // one undo step for the whole stroke, not one per mouse-move event
+			drag = Drag.CANVAS;
+			lastCellX = px;
+			lastCellY = py;
+			canvas.set(px, py, tool == Tool.ERASER ? 0x00000000 : color);
+		} else {
+			applyTool(px, py);
+		}
 		lastInput = String.format("cell %d,%d %s -> %08X", px, py, tool.name(), canvas.get(px, py));
 		return true;
 	}
 
+	/** Continues a pencil/eraser stroke; joins fast mouse moves with a line so no cells are skipped. */
+	private void dragCanvas(double mouseX, double mouseY) {
+		int[] cell = cellAt(mouseX, mouseY);
+		if (cell == null) {
+			lastCellX = -1;
+			lastCellY = -1;
+			return;
+		}
+		if (cell[0] == lastCellX && cell[1] == lastCellY) return;
+		int argb = tool == Tool.ERASER ? 0x00000000 : color;
+		if (lastCellX < 0) canvas.set(cell[0], cell[1], argb);
+		else canvas.strokeLine(lastCellX, lastCellY, cell[0], cell[1], argb);
+		lastCellX = cell[0];
+		lastCellY = cell[1];
+		lastInput = String.format("cell %d,%d %s -> %08X", cell[0], cell[1], tool.name(), canvas.get(cell[0], cell[1]));
+	}
+
 	private void applyTool(int px, int py) {
 		switch (tool) {
-			case PENCIL -> { canvas.snapshot(); canvas.set(px, py, color); }
-			case ERASER -> { canvas.snapshot(); canvas.set(px, py, 0x00000000); }
 			case FILL -> canvas.fill(px, py, color);
 			case PICKER -> {
 				int c = canvas.get(px, py);
-				if ((c >>> 24) != 0) {
-					color = c;
-					float[] hsv = Color.RGBtoHSB((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, null);
-					hue = hsv[0]; sat = hsv[1]; val = hsv[2];
-				}
+				if ((c >>> 24) != 0) setColor(c);
 			}
 			case LINE -> {
 				if (lineStartX < 0) { lineStartX = px; lineStartY = py; }
 				else { canvas.drawLine(lineStartX, lineStartY, px, py, color); lineStartX = -1; lineStartY = -1; }
 			}
+			default -> { } // PENCIL / ERASER are handled as strokes in handleCanvasPress / dragCanvas
 		}
 	}
 
 	private boolean handlePaletteClick(double mouseX, double mouseY) {
-		int px = 20;
-		int py = this.height - 40;
+		int py = paletteY();
+		if (mouseY < py - 2 || mouseY >= py + 12) return false;
 		int[] palette = palette();
-		for (int i = 0; i < palette.length; i++) {
-			int x = px + i * 12;
-			if (mouseX >= x && mouseX < x + 10 && mouseY >= py && mouseY < py + 10) {
-				color = palette[i];
-				lastInput = String.format("color #%06X", color & 0xFFFFFF);
-				float[] hsv = Color.RGBtoHSB((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF, null);
-				hue = hsv[0]; sat = hsv[1]; val = hsv[2];
-				return true;
-			}
-		}
-		return false;
+		int i = (int) Math.floor((mouseX - PALETTE_X) / (double) PALETTE_STEP);
+		if (mouseX < PALETTE_X || i < 0 || i >= palette.length) return false;
+		setColor(palette[i]);
+		lastInput = String.format("color #%06X", color & 0xFFFFFF);
+		return true;
 	}
 
-	private boolean handleHueBarClick(double mouseX, double mouseY) {
-		int bx = HUE_X;
-		int by = hueY();
-		int bw = HUE_W;
-		int bh = 10;
-		if (mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + bh) {
-			hue = (float) ((mouseX - bx) / (double) bw);
-			color = Color.HSBtoRGB(hue, sat, val) | 0xFF000000;
-			lastInput = String.format("color #%06X", color & 0xFFFFFF);
-			return true;
+	private boolean handleSliderPress(double mouseX, double mouseY) {
+		if (mouseX < BAR_X - 2 || mouseX >= BAR_X + BAR_W + 2) return false;
+		Drag which;
+		if (mouseY >= hueY() - 1 && mouseY < hueY() + BAR_H + 1) which = Drag.HUE;
+		else if (mouseY >= satY() - 1 && mouseY < satY() + BAR_H + 1) which = Drag.SAT;
+		else if (mouseY >= valY() - 1 && mouseY < valY() + BAR_H + 1) which = Drag.VAL;
+		else return false;
+		drag = which;
+		applySlider(which, mouseX);
+		return true;
+	}
+
+	private void applySlider(Drag which, double mouseX) {
+		float t = (float) Math.max(0.0, Math.min(1.0, (mouseX - BAR_X) / (double) (BAR_W - 1)));
+		switch (which) {
+			case HUE -> {
+				hue = Math.min(t, 0.9999f);
+				// A black/white/grey colour has no visible hue: bring it back to a vivid one so the bar always responds.
+				if (val < 0.1f) val = 1f;
+				if (sat < 0.1f) sat = 1f;
+			}
+			case SAT -> sat = t;
+			case VAL -> val = t;
+			default -> { return; }
 		}
-		return false;
+		color = hsvToRgb(hue, sat, val) | 0xFF000000;
+		lastInput = String.format("color #%06X", color & 0xFFFFFF);
+	}
+
+	/** Sets the current colour and keeps the H/S/V bars in sync (the hue is kept for greys, which have none). */
+	private void setColor(int argb) {
+		color = argb | 0xFF000000;
+		int r = (argb >> 16) & 0xFF;
+		int g = (argb >> 8) & 0xFF;
+		int b = argb & 0xFF;
+		int max = Math.max(r, Math.max(g, b));
+		int min = Math.min(r, Math.min(g, b));
+		float delta = max - min;
+		val = max / 255f;
+		sat = max == 0 ? 0f : delta / max;
+		if (delta > 0f) {
+			float h;
+			if (max == r) h = ((g - b) / delta) % 6f;
+			else if (max == g) h = (b - r) / delta + 2f;
+			else h = (r - g) / delta + 4f;
+			h /= 6f;
+			if (h < 0f) h += 1f;
+			hue = Math.min(h, 0.9999f);
+		}
+	}
+
+	/** HSV (all in 0..1) to opaque-less 0xRRGGBB; own maths so no java.awt classes are needed. */
+	private static int hsvToRgb(float h, float s, float v) {
+		h = h - (float) Math.floor(h);
+		float c = v * s;
+		float hh = h * 6f;
+		float x = c * (1f - Math.abs(hh % 2f - 1f));
+		float m = v - c;
+		float r, g, b;
+		switch ((int) hh) {
+			case 0 -> { r = c; g = x; b = 0; }
+			case 1 -> { r = x; g = c; b = 0; }
+			case 2 -> { r = 0; g = c; b = x; }
+			case 3 -> { r = 0; g = x; b = c; }
+			case 4 -> { r = x; g = 0; b = c; }
+			default -> { r = c; g = 0; b = x; }
+		}
+		int ri = Math.round((r + m) * 255f);
+		int gi = Math.round((g + m) * 255f);
+		int bi = Math.round((b + m) * 255f);
+		return (ri << 16) | (gi << 8) | bi;
 	}
 
 	/** Source-over compositing of ARGB {@code src} on opaque {@code dst}; result is opaque. */
@@ -237,26 +338,43 @@ public class TextureEditorScreen extends Screen {
 		};
 	}
 
-	private static final int HUE_X = 20;
-	private static final int HUE_W = 120;
+	// ----------------------------------------------------------------- layout
 
-	private int hueY() { return this.height - 66; }
+	private static final int PALETTE_X = 20;
+	private static final int PALETTE_STEP = 12;
+	private static final int BAR_X = 34;
+	private static final int BAR_W = 120;
+	private static final int BAR_H = 10;
+
+	private int hueY() { return this.height - 64; }
+	private int satY() { return this.height - 52; }
+	private int valY() { return this.height - 40; }
+	private int paletteY() { return this.height - 26; }
 
 	private int canvasLeft() { return 30; }
 	private int canvasTop() { return 40; }
+
+	/** Biggest cell size that keeps the canvas (and the reference panel) clear of the button column and the colour controls. */
 	private int gridSize() {
-		int maxW = this.width - 180;
-		int maxH = this.height - 120;
+		int rightEdge = this.width - 110 - 10;
+		int refSpace = showReference ? 128 + 20 : 0;
+		int maxW = rightEdge - canvasLeft() - refSpace;
+		int maxH = this.height - canvasTop() - 88;
 		return Math.max(4, Math.min(maxW / canvas.size(), maxH / canvas.size()));
 	}
+
+	// -------------------------------------------------------------- rendering
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor gui, int mouseX, int mouseY, float partialTick) {
 		ClientActions.heartbeat();
-		gui.fill(0, 0, this.width, this.height, 0xAA101010);
+		// Background (darken/blur) and the buttons go FIRST: anything submitted before this call ends up underneath
+		// the menu background and is dimmed/blurred, which made the canvas, palette and colour bars look dead.
+		super.extractRenderState(gui, mouseX, mouseY, partialTick);
+
 		gui.centeredText(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
 		gui.text(this.font, "Target: " + displayId, 30, 24, 0xFFCCCCCC);
-		gui.text(this.font, "Tool: " + tool.name() + "  Size: " + canvas.size() + "x" + canvas.size() + "  Last: " + lastInput, 30, this.height - 84, 0xFFDDDDDD);
+		gui.text(this.font, "Tool: " + tool.name() + "  Size: " + canvas.size() + "x" + canvas.size() + "  Last: " + lastInput, 30, this.height - 78, 0xFFDDDDDD);
 
 		int grid = gridSize();
 		int ox = canvasLeft();
@@ -265,8 +383,7 @@ public class TextureEditorScreen extends Screen {
 		for (int y = 0; y < canvas.size(); y++) {
 			for (int x = 0; x < canvas.size(); x++) {
 				int bg = ((x + y) % 2 == 0) ? 0xFF777777 : 0xFF999999;
-				// One single fill per cell (pixel already composited over the checkerboard): stacking two fills with
-				// identical bounds is not reliably ordered by the 26.x GUI extractor, which hid the drawn pixels.
+				// One single fill per cell (pixel already composited over the checkerboard).
 				gui.fill(ox + x * grid, oy + y * grid, ox + (x + 1) * grid, oy + (y + 1) * grid, over(bg, canvas.get(x, y)));
 			}
 		}
@@ -303,34 +420,41 @@ public class TextureEditorScreen extends Screen {
 			gui.text(this.font, "Tip: match the original vibe", rx, ry + 144, 0xFF888888);
 		}
 
-		// palette
-		int px = 20;
-		int py = this.height - 40;
+		// colour bars: hue, saturation, brightness (click or drag)
+		drawBar(gui, hueY(), "H", hue, i -> hsvToRgb(i, 1f, 1f));
+		drawBar(gui, satY(), "S", sat, i -> hsvToRgb(hue, i, val));
+		drawBar(gui, valY(), "V", val, i -> hsvToRgb(hue, sat, i));
+
+		// current colour + hex code, to the right of the bars
+		int sx = BAR_X + BAR_W + 10;
+		gui.fill(sx - 1, hueY() - 2, sx + 29, valY() + 12, 0xFFFFFFFF);
+		gui.fill(sx, hueY() - 1, sx + 28, valY() + 11, color | 0xFF000000);
+		gui.text(this.font, String.format("#%06X", color & 0xFFFFFF), sx + 36, satY() + 1, 0xFFFFFFFF);
+
+		// quick colours
+		int px = PALETTE_X;
+		int py = paletteY();
 		int[] palette = palette();
 		for (int i = 0; i < palette.length; i++) {
-			int x = px + i * 12;
+			int x = px + i * PALETTE_STEP;
 			if ((palette[i] | 0xFF000000) == (color | 0xFF000000)) {
 				gui.fill(x - 3, py - 3, x + 13, py + 13, 0xFFFFFF55); // selected marker
 			}
 			gui.fill(x - 1, py - 1, x + 11, py + 11, 0xFFFFFFFF);
 			gui.fill(x, py, x + 10, py + 10, palette[i] | 0xFF000000);
 		}
-		// hue bar
-		int bx = HUE_X;
-		int by = hueY();
-		int bw = HUE_W;
-		for (int i = 0; i < bw; i++) {
-			int c = Color.HSBtoRGB(i / (float) bw, 1f, 1f) | 0xFF000000;
-			gui.fill(bx + i, by, bx + i + 1, by + 10, c);
+	}
+
+	private interface BarColor { int at(float t); }
+
+	private void drawBar(GuiGraphicsExtractor gui, int by, String label, float value, BarColor colorAt) {
+		gui.text(this.font, label, PALETTE_X, by + 1, 0xFFDDDDDD);
+		for (int i = 0; i < BAR_W; i += 2) {
+			float t = (i + 1) / (float) (BAR_W - 1);
+			gui.fill(BAR_X + i, by, BAR_X + Math.min(i + 2, BAR_W), by + BAR_H, colorAt.at(Math.min(t, 1f)) | 0xFF000000);
 		}
-		int hx = bx + (int) (hue * bw);
-		gui.fill(hx - 1, by - 1, hx + 2, by + 11, 0xFFFFFFFF);
-
-		// current color (to the right of the hue bar, no longer hidden behind it)
-		int sx = bx + bw + 10;
-		gui.fill(sx - 1, by - 6, sx + 25, by + 16, 0xFFFFFFFF);
-		gui.fill(sx, by - 5, sx + 24, by + 15, color | 0xFF000000);
-
-		super.extractRenderState(gui, mouseX, mouseY, partialTick);
+		int hx = BAR_X + Math.round(value * (BAR_W - 1));
+		gui.fill(hx - 1, by - 1, hx + 2, by + BAR_H + 1, 0xFF000000);
+		gui.fill(hx, by - 1, hx + 1, by + BAR_H + 1, 0xFFFFFFFF);
 	}
 }
