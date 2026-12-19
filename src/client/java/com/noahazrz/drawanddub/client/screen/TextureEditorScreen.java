@@ -35,6 +35,8 @@ public class TextureEditorScreen extends Screen {
 	private int lineStartX = -1, lineStartY = -1;
 	private float hue = 0f, sat = 0f, val = 1f;
 	private Drag drag = Drag.NONE;
+	private Button[] toolButtons = new Button[0];
+	private int clicksSeen = 0, dragsSeen = 0;
 	/** Last mouse position seen by the renderer (GUI coordinates, same space as the hover highlight of the buttons). */
 	private int hoverX = -1, hoverY = -1;
 	/** True when the current gesture was matched with {@link #hoverX}/{@link #hoverY} instead of the click event coordinates. */
@@ -103,11 +105,13 @@ public class TextureEditorScreen extends Screen {
 	protected void init() {
 		int y = 20;
 		int x = this.width - 110;
-		addRenderableWidget(Button.builder(Component.literal("Pencil"), b -> tool = Tool.PENCIL).bounds(x, y, 100, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Eraser"), b -> tool = Tool.ERASER).bounds(x, y += 24, 100, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Fill"), b -> tool = Tool.FILL).bounds(x, y += 24, 100, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Line"), b -> { tool = Tool.LINE; lineStartX = -1; }).bounds(x, y += 24, 100, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Picker"), b -> tool = Tool.PICKER).bounds(x, y += 24, 100, 20).build());
+		Tool[] tools = Tool.values();
+		toolButtons = new Button[tools.length];
+		for (int i = 0; i < tools.length; i++) {
+			final Tool t = tools[i];
+			toolButtons[i] = addRenderableWidget(Button.builder(Component.literal(toolLabel(t)), b -> selectTool(t))
+					.bounds(x, i == 0 ? y : (y += 24), 100, 20).build());
+		}
 		addRenderableWidget(Button.builder(Component.literal("Undo"), b -> canvas.undo()).bounds(x, y += 24, 48, 20).build());
 		addRenderableWidget(Button.builder(Component.literal("Redo"), b -> canvas.redo()).bounds(x + 52, y, 48, 20).build());
 		addRenderableWidget(Button.builder(Component.literal("Clear"), b -> canvas.clear()).bounds(x, y += 24, 100, 20).build());
@@ -117,6 +121,14 @@ public class TextureEditorScreen extends Screen {
 		}).bounds(x, y += 24, 100, 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> saveAndClose()).bounds(x, y += 30, 100, 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose()).bounds(x, y += 24, 100, 20).build());
+
+		// The canvas is a real (invisible, covered by our drawing) button too: clicks reach it through the same path as the
+		// other buttons, and the cell is taken from the mouse position the renderer sees.
+		int span = gridSize() * canvas.size();
+		addRenderableWidget(Button.builder(Component.literal(""), b -> {
+			if (handleCanvasPress(hoverX, hoverY)) useHover = true;
+		}).bounds(canvasLeft(), canvasTop(), span, span).build());
+		updateToolLabels();
 
 		// Colour controls are ALSO real buttons (hidden under what we draw): they use exactly the same click path as
 		// Pencil/Undo/Done, so picking a colour works even if our own hit-testing ever disagrees with the window.
@@ -135,6 +147,26 @@ public class TextureEditorScreen extends Screen {
 				addRenderableWidget(Button.builder(Component.literal(""), b -> applySliderValue(kind, t))
 						.bounds(BAR_X + i * (BAR_W / BAR_SEGMENTS), by, BAR_W / BAR_SEGMENTS, BAR_H).build());
 			}
+		}
+	}
+
+	private static String toolLabel(Tool t) {
+		return t.name().charAt(0) + t.name().substring(1).toLowerCase();
+	}
+
+	/** Picks the tool and marks it on its button, so it is always visible which one is active. */
+	private void selectTool(Tool t) {
+		tool = t;
+		lineStartX = -1;
+		lineStartY = -1;
+		updateToolLabels();
+	}
+
+	private void updateToolLabels() {
+		Tool[] tools = Tool.values();
+		for (int i = 0; i < toolButtons.length && i < tools.length; i++) {
+			String label = toolLabel(tools[i]);
+			toolButtons[i].setMessage(Component.literal(tools[i] == tool ? "> " + label + " <" : label));
 		}
 	}
 
@@ -164,6 +196,7 @@ public class TextureEditorScreen extends Screen {
 	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
 		double mouseX = event.x();
 		double mouseY = event.y();
+		clicksSeen++;
 		lastInput = String.format("click ev=%.0f,%.0f hover=%d,%d win=%dx%d", mouseX, mouseY, hoverX, hoverY, this.width, this.height);
 		// every press starts a fresh gesture; stale state from a previous one must never leak in
 		drag = Drag.NONE;
@@ -187,6 +220,7 @@ public class TextureEditorScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dragX, double dragY) {
+		dragsSeen++;
 		if (event.button() == 0) {
 			double x = useHover ? hoverX : event.x();
 			double y = useHover ? hoverY : event.y();
@@ -394,7 +428,7 @@ public class TextureEditorScreen extends Screen {
 	/** Biggest cell size that keeps the canvas (and the reference panel) clear of the button column and the colour controls. */
 	private int gridSize() {
 		int rightEdge = this.width - 110 - 10;
-		int refSpace = showReference ? 128 + 20 : 0;
+		int refSpace = 128 + 20; // always reserved, so the canvas never moves when the reference is toggled
 		int maxW = rightEdge - canvasLeft() - refSpace;
 		int maxH = this.height - canvasTop() - 88;
 		return Math.max(4, Math.min(maxW / canvas.size(), maxH / canvas.size()));
@@ -413,7 +447,7 @@ public class TextureEditorScreen extends Screen {
 
 		gui.centeredText(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
 		gui.text(this.font, "Target: " + displayId, 30, 24, 0xFFCCCCCC);
-		gui.text(this.font, "Tool: " + tool.name() + "  Size: " + canvas.size() + "x" + canvas.size() + "  Last: " + lastInput, 30, this.height - 78, 0xFFDDDDDD);
+		gui.text(this.font, "Tool: " + tool.name() + "  Size: " + canvas.size() + "x" + canvas.size() + "  [" + clicksSeen + "/" + dragsSeen + "] Last: " + lastInput, 30, this.height - 78, 0xFFDDDDDD);
 
 		int grid = gridSize();
 		int ox = canvasLeft();
