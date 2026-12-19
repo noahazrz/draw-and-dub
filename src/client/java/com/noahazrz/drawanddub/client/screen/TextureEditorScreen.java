@@ -12,7 +12,13 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
+import net.minecraft.resources.Identifier;
+
+import javax.imageio.ImageIO;
 import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
 
 public class TextureEditorScreen extends Screen {
 	private enum Tool { PENCIL, ERASER, FILL, LINE, PICKER }
@@ -26,6 +32,10 @@ public class TextureEditorScreen extends Screen {
 	private boolean showReference = true;
 	private int lineStartX = -1, lineStartY = -1;
 	private float hue = 0f, sat = 1f, val = 1f;
+	private int[] refPixels;
+	private int refW, refH;
+	private String refNote = "";
+	private String lastInput = "(no clicks yet)";
 
 	public TextureEditorScreen(Screen parent, LockKey key, String displayId) {
 		super(Component.translatable("screen.draw_and_dub.texture_editor"));
@@ -39,6 +49,46 @@ public class TextureEditorScreen extends Screen {
 			System.arraycopy(existing, 0, canvas.pixels(), 0, Math.min(existing.length, canvas.pixels().length));
 		}
 		this.showReference = !DrawAndDubMod.config().hideReference;
+		loadReference();
+	}
+
+	/** Loads the real vanilla texture (first frame if animated) from the resource manager for the reference panel. */
+	private void loadReference() {
+		refPixels = null;
+		try {
+			String id = key.id(); // e.g. minecraft:textures/block/short_grass.png
+			int c = id.indexOf(':');
+			String ns = c < 0 ? "minecraft" : id.substring(0, c);
+			String path = c < 0 ? id : id.substring(c + 1);
+			List<String> candidates = new ArrayList<>();
+			candidates.add(path);
+			String base = path.endsWith(".png") ? path.substring(0, path.length() - 4) : path;
+			for (String suffix : new String[]{"_top", "_side", "_front", "_0"}) candidates.add(base + suffix + ".png");
+			if (path.contains("/block/")) candidates.add(path.replace("/block/", "/item/"));
+			if (path.contains("/item/")) candidates.add(path.replace("/item/", "/block/"));
+			var rm = Minecraft.getInstance().getResourceManager();
+			for (String cand : candidates) {
+				var opt = rm.getResource(Identifier.fromNamespaceAndPath(ns, cand));
+				if (opt.isEmpty()) continue;
+				BufferedImage img;
+				try (var in = opt.get().open()) {
+					img = ImageIO.read(in);
+				}
+				if (img == null) continue;
+				int w = img.getWidth();
+				int h = img.getHeight();
+				if (h > w && h % w == 0) h = w; // animated strip: show the first frame only
+				refW = w;
+				refH = h;
+				refPixels = img.getRGB(0, 0, w, h, null, 0, w);
+				refNote = "";
+				return;
+			}
+			refNote = "No vanilla texture found for this entry";
+		} catch (Throwable t) {
+			refNote = "Reference unavailable";
+			DrawAndDubMod.LOGGER.warn("Failed to load reference texture for {}: {}", key.id(), t.toString());
+		}
 	}
 
 	@Override
@@ -85,6 +135,7 @@ public class TextureEditorScreen extends Screen {
 	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
 		double mouseX = event.x();
 		double mouseY = event.y();
+		lastInput = String.format("click %.0f,%.0f button %d", mouseX, mouseY, event.button());
 		if (event.button() == 0) {
 			if (handleCanvasClick(mouseX, mouseY)) return true;
 			if (handlePaletteClick(mouseX, mouseY)) return true;
@@ -110,6 +161,7 @@ public class TextureEditorScreen extends Screen {
 		if (mouseX < ox || mouseY < oy || mouseX >= ox + grid * canvas.size() || mouseY >= oy + grid * canvas.size()) return false;
 		int px = (int) ((mouseX - ox) / grid);
 		int py = (int) ((mouseY - oy) / grid);
+		lastInput = "cell " + px + "," + py + " with " + tool.name();
 		applyTool(px, py);
 		return true;
 	}
@@ -142,6 +194,7 @@ public class TextureEditorScreen extends Screen {
 			int x = px + i * 12;
 			if (mouseX >= x && mouseX < x + 10 && mouseY >= py && mouseY < py + 10) {
 				color = palette[i];
+				lastInput = String.format("color #%06X", color & 0xFFFFFF);
 				float[] hsv = Color.RGBtoHSB((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF, null);
 				hue = hsv[0]; sat = hsv[1]; val = hsv[2];
 				return true;
@@ -151,13 +204,14 @@ public class TextureEditorScreen extends Screen {
 	}
 
 	private boolean handleHueBarClick(double mouseX, double mouseY) {
-		int bx = 20;
-		int by = this.height - 60;
-		int bw = 120;
+		int bx = HUE_X;
+		int by = hueY();
+		int bw = HUE_W;
 		int bh = 10;
 		if (mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + bh) {
 			hue = (float) ((mouseX - bx) / (double) bw);
 			color = Color.HSBtoRGB(hue, sat, val) | 0xFF000000;
+			lastInput = String.format("color #%06X", color & 0xFFFFFF);
 			return true;
 		}
 		return false;
@@ -171,6 +225,11 @@ public class TextureEditorScreen extends Screen {
 				0xFF8B4513, 0xFFFFC0CB, 0xFF006400, 0xFF4B3621
 		};
 	}
+
+	private static final int HUE_X = 20;
+	private static final int HUE_W = 120;
+
+	private int hueY() { return this.height - 66; }
 
 	private int canvasLeft() { return 30; }
 	private int canvasTop() { return 40; }
@@ -186,7 +245,7 @@ public class TextureEditorScreen extends Screen {
 		gui.fill(0, 0, this.width, this.height, 0xAA101010);
 		gui.centeredText(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
 		gui.text(this.font, "Target: " + displayId, 30, 24, 0xFFCCCCCC);
-		gui.text(this.font, "Tool: " + tool.name() + "  Size: " + canvas.size() + "x" + canvas.size(), 30, this.height - 80, 0xFFDDDDDD);
+		gui.text(this.font, "Tool: " + tool.name() + "  Size: " + canvas.size() + "x" + canvas.size() + "  Last: " + lastInput, 30, this.height - 84, 0xFFDDDDDD);
 
 		int grid = gridSize();
 		int ox = canvasLeft();
@@ -215,15 +274,22 @@ public class TextureEditorScreen extends Screen {
 			int ry = oy;
 			gui.text(this.font, "Reference (vanilla):", rx, ry - 12, 0xFFAAAAAA);
 			gui.fill(rx, ry, rx + 128, ry + 128, 0xFF333333);
-			// Lightweight guide: silhouette/outline placeholder that hints at a full sheet.
-			// A full vanilla-texture lookup can be layered via Fabric resource APIs.
-			for (int gy = 0; gy < 8; gy++) {
-				for (int gx = 0; gx < 8; gx++) {
-					int cell = 16;
-					if ((gx == 2 || gx == 3 || gx == 5) && gy >= 2 && gy <= 6) {
-						gui.fill(rx + gx * cell, ry + gy * cell, rx + (gx + 1) * cell, ry + (gy + 1) * cell, 0xFF555555);
+			if (refPixels != null) {
+				int n = Math.max(refW, refH);
+				int step = Math.max(1, n / 64); // keep the number of fills reasonable for big textures
+				for (int j = 0; j < refH; j += step) {
+					for (int i = 0; i < refW; i += step) {
+						int argb = refPixels[j * refW + i];
+						if ((argb >>> 24) == 0) continue;
+						int x0 = rx + i * 128 / n;
+						int x1 = Math.max(x0 + 1, rx + Math.min(n, i + step) * 128 / n);
+						int y0 = ry + j * 128 / n;
+						int y1 = Math.max(y0 + 1, ry + Math.min(n, j + step) * 128 / n);
+						gui.fill(x0, y0, x1, y1, argb);
 					}
 				}
+			} else {
+				gui.centeredText(this.font, refNote.isEmpty() ? "No reference" : refNote, rx + 64, ry + 60, 0xFF888888);
 			}
 			gui.text(this.font, "(toggle with Ref button)", rx, ry + 132, 0xFF888888);
 			gui.text(this.font, "Tip: match the original vibe", rx, ry + 144, 0xFF888888);
@@ -238,20 +304,21 @@ public class TextureEditorScreen extends Screen {
 			gui.fill(x - 1, py - 1, x + 11, py + 11, 0xFFFFFFFF);
 			gui.fill(x, py, x + 10, py + 10, palette[i]);
 		}
-		// current color
-		gui.fill(px, this.height - 58, px + 20, this.height - 46, 0xFFFFFFFF);
-		gui.fill(px + 1, this.height - 57, px + 19, this.height - 47, color);
-
 		// hue bar
-		int bx = 20;
-		int by = this.height - 60;
-		int bw = 120;
+		int bx = HUE_X;
+		int by = hueY();
+		int bw = HUE_W;
 		for (int i = 0; i < bw; i++) {
 			int c = Color.HSBtoRGB(i / (float) bw, 1f, 1f) | 0xFF000000;
 			gui.fill(bx + i, by, bx + i + 1, by + 10, c);
 		}
 		int hx = bx + (int) (hue * bw);
 		gui.fill(hx - 1, by - 1, hx + 2, by + 11, 0xFFFFFFFF);
+
+		// current color (to the right of the hue bar, no longer hidden behind it)
+		int sx = bx + bw + 10;
+		gui.fill(sx - 1, by - 6, sx + 25, by + 16, 0xFFFFFFFF);
+		gui.fill(sx, by - 5, sx + 24, by + 15, color | 0xFF000000);
 
 		super.extractRenderState(gui, mouseX, mouseY, partialTick);
 	}
