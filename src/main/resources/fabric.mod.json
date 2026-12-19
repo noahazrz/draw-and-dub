@@ -1,0 +1,37 @@
+{
+	"schemaVersion": 1,
+	"id": "draw_and_dub",
+	"version": "${version}",
+	"name": "Draw & Dub",
+	"description": "A challenge mod: you can't use anything until you draw its texture and record its sound yourself.",
+	"authors": [
+		"Noah Aznar"
+	],
+	"contact": {
+		"sources": "https://github.com/noahazrz/draw-and-dub"
+	},
+	"license": "MIT",
+	"icon": "assets/draw_and_dub/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.noahazrz.drawanddub.DrawAndDubMod"
+		],
+		"client": [
+			"com.noahazrz.drawanddub.client.DrawAndDubClient"
+		]
+	},
+	"mixins": [
+		"draw_and_dub.mixins.json",
+		{
+			"config": "draw_and_dub.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
